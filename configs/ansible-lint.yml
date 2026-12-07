@@ -9,3 +9,12 @@ exclude_paths:
 
 skip_list:
   - yaml[line-length]
+
+# The penwern.* roles are private repos checked out beside this one, absent in CI
+mock_roles:
+  - penwern.cells
+  - penwern.curate
+  - penwern.grafana
+  - penwern.minio
+  - penwern.mongodb
+  - penwern.nats
