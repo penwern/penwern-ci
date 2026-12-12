@@ -1,0 +1,77 @@
+name: reusable-dependabot-automerge
+# Squash-merges a Dependabot PR without review when scripts/automerge-policy.sh allows it:
+# every check on the head commit green, minor/patch only, tests gate in registry.tsv, no
+# toolchain or runtime change, nothing on the deny list. Anything else
+# stays open for a human. Callers trigger it on workflow_run because Free-plan private
+# repos have no native auto-merge or required checks. workflow_run runs from the default
+# branch, and this job never checks out or runs PR code.
+on:
+  workflow_call:
+    inputs:
+      deny-dependencies:
+        description: Space-separated dependency names that always wait for review
+        required: false
+        type: string
+        default: ansible-core
+
+permissions:
+  checks: read
+  contents: write
+  pull-requests: write
+
+jobs:
+  automerge:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      startsWith(github.event.workflow_run.head_branch, 'dependabot/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # One decision per PR at a time, so two checks finishing together cannot both merge
+    concurrency:
+      group: dependabot-automerge-${{ github.repository }}-${{ github.event.workflow_run.head_branch }}
+      cancel-in-progress: false
+    steps:
+      - name: Checkout penwern-ci (policy and registry)
+        uses: actions/checkout@v7
+        with:
+          repository: penwern/penwern-ci
+          ref: v1
+          path: penwern-ci
+          sparse-checkout: |
+            registry.tsv
+            scripts
+
+      - name: Merge if every check passed and the policy allows it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          AUTOMERGE_DENY: ${{ inputs.deny-dependencies }}
+        run: |
+          set -euo pipefail
+          leave() { echo "Left for review: $1" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; }
+
+          pr="$(gh api "repos/$REPO/pulls?state=open&head=${REPO%%/*}:$HEAD_BRANCH" --jq '.[0] // empty')"
+          [ -n "$pr" ] || leave "no open PR for $HEAD_BRANCH"
+          num="$(jq -r .number <<<"$pr")"
+          [ "$(jq -r .user.login <<<"$pr")" = 'dependabot[bot]' ] || leave "#$num was not opened by Dependabot"
+          [ "$(jq -r .head.sha <<<"$pr")" = "$HEAD_SHA" ] || leave "#$num has moved on since this run; a later run decides"
+          others="$(gh api --paginate "repos/$REPO/pulls/$num/commits" \
+            --jq '.[] | select(.author.login != "dependabot[bot]") | .sha' | wc -l)"
+          [ "$others" -eq 0 ] || leave "#$num has commits from someone other than Dependabot"
+
+          # CodeRabbit is left out: it is advisory and often rate-limited
+          gh api --paginate "repos/$REPO/commits/$HEAD_SHA/check-runs" \
+            --jq '.check_runs[] | select(.app.slug != "coderabbitai") | [.name, .status, (.conclusion // "")] | @tsv' \
+            > checks.tsv
+          gh api "repos/$REPO/commits/$HEAD_SHA" --jq .commit.message > msg.txt
+          gh api --paginate "repos/$REPO/pulls/$num/files" --jq '.[] | {filename, patch}' > files.jsonl
+          verdict="$(bash penwern-ci/scripts/automerge-policy.sh "${REPO#*/}" msg.txt files.jsonl checks.tsv)"
+          [ "$verdict" = merge ] || leave "#$num: ${verdict#skip: }"
+
+          # sha pins the merge to the commit the checks ran on; a refusal here is a real fault
+          gh api -X PUT "repos/$REPO/pulls/$num/merge" -f merge_method=squash -f sha="$HEAD_SHA" > /dev/null
+          echo "Merged #$num ($HEAD_BRANCH)" | tee -a "$GITHUB_STEP_SUMMARY"

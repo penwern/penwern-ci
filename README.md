@@ -214,6 +214,54 @@ referencing pinned third-party actions (e.g. `actions/checkout@v6`). Pure-caller
 workflows only `uses: …@v1` — **omit** `github-actions`, because Dependabot cannot bump a moving
 major tag. penwern-ci itself carries the `github-actions` updater for the shared workflows.
 
+### Dependabot auto-merge (opt-in)
+
+`reusable-dependabot-automerge.yml` squash-merges a Dependabot PR with no review when all of these hold:
+
+- the repo's `test-mode` in `registry.tsv` is `gate` (green CI on a lint-only repo proves little)
+- every update in the PR is semver minor or patch (one major in a group holds the whole PR).
+  This includes 0.x minors, which semver allows to break, and security fixes of that size
+- no dependency is on the deny list (input `deny-dependencies`, default `ansible-core`)
+- the PR does not touch a `go`/`toolchain` directive, `requires-python`, Node `engines`,
+  `.python-version`, `.nvmrc`, `.node-version`, `.tool-versions` or a Dockerfile
+- the PR and all its commits are Dependabot's, and every check on the head commit (CodeRabbit
+  aside) finished green, with a passing `lint` and `test` check, and `security` unless its
+  mode is `none`
+
+Anything else stays open for review, with the reason in the run summary. The policy lives in
+`scripts/automerge-policy.sh` (tested in `tests/test_automerge_policy.sh`).
+
+Free-plan private repos have no native auto-merge or required checks, so the caller triggers on
+`workflow_run`: each time one of its PR workflows finishes, the job checks the whole head commit and
+merges only when nothing is left running. Add `.github/workflows/dependabot-automerge.yml`:
+
+```yaml
+name: dependabot-automerge
+on:
+  workflow_run:
+    # every workflow that runs on pull_request, by its name: field (add e2e where the repo has it)
+    workflows: [lint, test, security]
+    types: [completed]
+permissions:
+  checks: read
+  contents: write
+  pull-requests: write
+jobs:
+  automerge:
+    uses: penwern/penwern-ci/.github/workflows/reusable-dependabot-automerge.yml@v1
+```
+
+Trade-offs to know:
+
+- The merge uses `GITHUB_TOKEN`, so it does **not** start the `push` workflows on `main`. Release
+  workflows trigger on tags, so nothing ships; but main's own CI does not re-run after the merge.
+- A PR that is behind `main` but free of conflicts is merged as tested. Dependabot rebases a PR
+  itself when a lockfile conflicts, and that rebase re-runs CI first.
+- A workflow missing from `workflows:` never triggers a decision. If it finishes last, the PR
+  waits for a human; it is never merged early.
+- Renovate is not covered: its only user here is penwern-ci's own `tool-versions.env`, and those
+  bumps change every repo's lint once `v1` is re-tagged, so they stay manual.
+
 ## Status
 
 | Repo | Language | Lint | Tests | Security | Owner |
