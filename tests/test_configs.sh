@@ -13,8 +13,8 @@ assert_contains "$(cat configs/ruff.pyproject-fragment.toml)" 'select = ["E", "F
 
 # tool versions pinned
 . configs/tool-versions.env
-assert_eq "$GOLANGCI_VERSION" "v2.15.0" "configs: golangci pin"
-assert_eq "$RUFF_VERSION" "0.17.6" "configs: ruff pin"
+assert_eq "$GOLANGCI_VERSION" "v2.16.0" "configs: golangci pin"
+assert_eq "$RUFF_VERSION" "0.17.7" "configs: ruff pin"
 
 # gitleaks findings template: only location fields, never Secret, Match or Line.
 assert_eq "$(grep -Eo '\.[A-Za-z]+' configs/gitleaks-findings.tmpl | LC_ALL=C sort -u | tr '\n' ' ')" ".File .Fingerprint .RuleID .StartLine " "configs: gitleaks template prints location fields only"
