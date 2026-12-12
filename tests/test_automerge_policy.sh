@@ -108,3 +108,20 @@ assert_contains "$out" "skip: no passing lint check yet" "policy: check names ma
   echo "- dependency-name: b"; echo "  dependency-type: direct:production"; echo "..."; } > "$_ap_dir/notype.txt"
 out="$(_ap ap-gate "$_ap_dir/notype.txt" "$_ap_lock")"
 assert_contains "$out" "skip: an update has no update-type" "policy: entry without update-type waits"
+
+# --- fail closed on what cannot be read ---
+echo '{"filename":"go.mod","patch":null}' > "$_ap_dir/nopatch.jsonl"
+out="$(_ap ap-gate "$_ap_dir/minor.txt" "$_ap_dir/nopatch.jsonl")"
+assert_contains "$out" "skip: a manifest diff is too large" "policy: manifest without a patch waits"
+
+echo '{"filename":"uv.lock"}' > "$_ap_dir/lock-nopatch.jsonl"
+out="$(_ap ap-gate "$_ap_dir/minor.txt" "$_ap_dir/lock-nopatch.jsonl")"
+assert_eq "$out" "merge" "policy: a lockfile without a patch still merges"
+
+echo 'not json' > "$_ap_dir/bad.jsonl"
+out="$(_ap ap-gate "$_ap_dir/minor.txt" "$_ap_dir/bad.jsonl")"; ec=$?
+assert_exit "$ec" 2 "policy: unreadable files list is an error, not a merge"
+
+: > "$_ap_dir/nofiles.jsonl"
+out="$(_ap ap-gate "$_ap_dir/minor.txt" "$_ap_dir/nofiles.jsonl")"; ec=$?
+assert_exit "$ec" 2 "policy: empty files list is an error, not a merge"

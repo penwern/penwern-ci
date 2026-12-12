@@ -46,6 +46,12 @@ done
 
 # Runtime and toolchain moves are never routine: a .0 toolchain carries the most open
 # advisories, and a raised Python floor can pass CI yet fail to install on a fleet host
+jq -e '.filename' "$files" > /dev/null 2>&1 || die "PR files list is not valid JSON lines: $files" 2
+# GitHub omits the patch on very large diffs; an unseen manifest diff cannot be cleared
+if jq -r 'select(.patch == null) | .filename' "$files" |
+  grep -qE '(^|/)(go\.mod|package\.json|pyproject\.toml|setup\.cfg|setup\.py)$'; then
+  skip "a manifest diff is too large for GitHub to show, so its toolchain lines cannot be checked"
+fi
 if jq -r '.filename' "$files" |
   grep -qE '(^|/)(\.python-version|\.nvmrc|\.node-version|\.tool-versions|Dockerfile[^/]*)$'; then
   skip "changes a runtime or base image file"
