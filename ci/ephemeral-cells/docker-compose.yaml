@@ -12,7 +12,8 @@ services:
     image: pydio/cells@sha256:71115c24e9189cc420598774a199ded8b9fafb0512f32c9acb67604153595d17
     restart: unless-stopped
     ports:
-      - "48761:48761"
+      # Loopback only: the admin password is public, and CamPC is on the LAN and tailnet
+      - "127.0.0.1:48761:48761"
     environment:
       - CELLS_INSTALL_YAML=/pydio/config/install.yml
       - CELLS_JOBS_LOG_LEVEL=debug
