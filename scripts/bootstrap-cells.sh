@@ -126,11 +126,11 @@ else
   log "CREATE_WORKSPACE=false — skipping workspace creation."
 fi
 
-# Emit outputs.
+# Emit outputs. Mask first: the stdout copy lands in the job log too.
+if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "::add-mask::$token"; fi
 echo "token=$token"
 echo "base_url=$base_url"
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
-  echo "::add-mask::$token"
   {
     echo "token=$token"
     echo "base_url=$base_url"
