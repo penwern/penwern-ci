@@ -2,3 +2,4 @@
 .DS_Store
 fixtures/go-dirty/godirty
 fixtures/**/*.test
+fixtures/**/.coverage

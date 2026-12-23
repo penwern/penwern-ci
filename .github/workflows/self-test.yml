@@ -8,12 +8,18 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   bash-suite:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      - name: Read pinned tool versions
+        run: cat configs/tool-versions.env >> "$GITHUB_ENV"
       - uses: actions/setup-go@v7
         with:
           go-version: '1.24'
@@ -34,10 +40,19 @@ jobs:
         run: |
           . configs/tool-versions.env
           pip install "pytest==${PYTEST_VERSION}" "pytest-cov==${PYTEST_COV_VERSION}"
+      - name: Install ansible-lint and yamllint (pinned; the ansible assertions are skipped without them)
+        run: pip install "ansible-lint==${ANSIBLE_LINT_VERSION}" "yamllint==${YAMLLINT_VERSION}"
       - name: Set up Terraform (pinned)
         uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
         with:
-          terraform_version: '1.15.1'   # keep in step with TERRAFORM_VERSION in tool-versions.env
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
           terraform_wrapper: false
+      - name: Lint the scripts and workflows
+        # client-id is a real input of create-github-app-token v3; actionlint 1.7.12 does not know it yet
+        run: |
+          pip install shellcheck-py==0.12.0.1 actionlint-py==1.7.12.25
+          # SC2337: one known hit, in the health poll of scripts/bootstrap-cells.sh
+          shellcheck --severity=warning --exclude=SC2337 scripts/*.sh tests/*.sh
+          actionlint -ignore '"(app|client)-id"'
       - name: Run the bash test suite
         run: bash tests/run.sh

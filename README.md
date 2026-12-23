@@ -14,13 +14,13 @@ Tool versions are pinned in `configs/tool-versions.env`; shared configs live in 
 | `js-spfx` | none: SharePoint Framework repos lint inside their own `gulp bundle` (eslint 8 + `@microsoft/eslint-config-spfx`), so there is no canonical config to sync or drift-check. Registered for the security tier (`npm audit`, gitleaks, trivy) only. |
 | `js-electron` | none: Electron desktop apps run eslint, `tsc` and packaged-build checks in their own Windows workflow, which a Linux runner cannot reproduce. Security tier only, like `js-spfx`. |
 | `ansible` | `yamllint` (all git-tracked YAML) + `ansible-lint`, both enforced |
+| `terraform` | `terraform fmt -check -recursive` |
 
 **Two ansible profiles:** `lang=ansible` covers two repo shapes. A standalone role (identified by
 `meta/main.yml`) is checked against `configs/ansible-lint.role.yml`, which skips galaxy `role-name`;
 the deployment repo is checked against `configs/ansible-lint.yml`, which excludes the vendored
 `geerlingguy.*` roles. `yamllint` is always invoked with an explicit `-c` pointing at
 `configs/yamllint.yml`, so a repo-local `.yamllint` is never read by the gate and is not required.
-| `terraform` | `terraform fmt -check -recursive` |
 
 **JS repos lint at the pinned versions, not their own.** `npm ci` still runs, because a repo's
 `eslint.config.mjs` imports its own plugins (`globals`, `eslint-config-next`, `@eslint/js`) and
@@ -84,7 +84,7 @@ The rows still outstanding are the ones with a testable surface and no suite yet
 ## Ansible wiring check
 
 `reusable-ansible-wiring.yml` (no `language:` input) is called by `curate-ansible-deployment` and
-all 7 `ansible-*` role repos. It assembles the deploy repo and every `penwern.*` role at `main`
+all 6 `ansible-*` role repos. It assembles the deploy repo and every `penwern.*` role at `main`
 (the caller's own repo is used at the PR head instead), installs the galaxy roles and collections
 from the deploy repo's `requirements.yml`, runs `ansible-playbook --syntax-check` on `curate.yml`
 and `monitoring.yml`, then runs `scripts/check-ansible-tags.sh`: every tag named after `--tags`,
@@ -154,6 +154,12 @@ fail loud (all modes), else any findings → `gate` fails / `advisory` reports, 
    on:
      push: { branches: [main] }
      pull_request: { branches: [main] }
+   permissions:
+     contents: read
+   # A new push to a PR cancels its older run. Never on release or publish workflows.
+   concurrency:
+     group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+     cancel-in-progress: true
    jobs:
      lint:
        uses: penwern/penwern-ci/.github/workflows/reusable-lint.yml@v1
@@ -164,6 +170,9 @@ fail loud (all modes), else any findings → `gate` fails / `advisory` reports, 
          PENWERN_CI_APP_CLIENT_ID: ${{ secrets.PENWERN_CI_APP_CLIENT_ID }}
          PENWERN_CI_APP_PRIVATE_KEY: ${{ secrets.PENWERN_CI_APP_PRIVATE_KEY }}
    ```
+
+   One call lints one language. A repo with a second language adds a second job to the same
+   file, for example `lint-python` with `language: python`.
 
 4. Commit in the target repo (config + caller + format sweep as separate commits).
 
@@ -208,11 +217,10 @@ land breaking engine changes carefully (the self-test gates `main`, but consumer
 
 ## Dependabot convention
 
-`.github/dependabot.yml` in each repo tracks its **application** dependencies (gomod / pip / npm /
-terraform). The `github-actions` ecosystem is included **only** in repos that have bespoke workflows
-referencing pinned third-party actions (e.g. `actions/checkout@v6`). Pure-caller repos — whose
-workflows only `uses: …@v1` — **omit** `github-actions`, because Dependabot cannot bump a moving
-major tag. penwern-ci itself carries the `github-actions` updater for the shared workflows.
+The standard is [`configs/dependabot-convention.md`](configs/dependabot-convention.md): the repo's
+dependency ecosystem, `github-actions`, and `docker` where there is a Dockerfile. In a repo whose
+workflows only call `@v1`, the `github-actions` entry has nothing to update yet and does no harm; it
+covers the first third-party action somebody adds.
 
 ### Dependabot auto-merge (opt-in)
 
@@ -284,7 +292,7 @@ Trade-offs to know:
 | ansible-curate | ansible | gate | gate | gate | platform |
 | ansible-mongodb | ansible | gate | none | gate | platform |
 | ansible-nats | ansible | gate | none | gate | platform |
-| ansible-grafana | ansible | gate | none | gate | platform |
+| ansible-grafana | ansible | gate | gate | gate | platform |
 | ansible-minio | ansible | gate | none | gate | platform |
 | aws-manager | terraform | gate | none | advisory | platform |
 | curate-auth-broker | go | gate | gate | gate | platform |
