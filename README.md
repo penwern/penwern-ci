@@ -14,13 +14,13 @@ Tool versions are pinned in `configs/tool-versions.env`; shared configs live in 
 | `js-spfx` | none: SharePoint Framework repos lint inside their own `gulp bundle` (eslint 8 + `@microsoft/eslint-config-spfx`), so there is no canonical config to sync or drift-check. Registered for the security tier (`npm audit`, gitleaks, trivy) only. |
 | `js-electron` | none: Electron desktop apps run eslint, `tsc` and packaged-build checks in their own Windows workflow, which a Linux runner cannot reproduce. Security tier only, like `js-spfx`. |
 | `ansible` | `yamllint` (all git-tracked YAML) + `ansible-lint`, both enforced |
+| `terraform` | `terraform fmt -check -recursive` |
 
 **Two ansible profiles:** `lang=ansible` covers two repo shapes. A standalone role (identified by
 `meta/main.yml`) is checked against `configs/ansible-lint.role.yml`, which skips galaxy `role-name`;
 the deployment repo is checked against `configs/ansible-lint.yml`, which excludes the vendored
 `geerlingguy.*` roles. `yamllint` is always invoked with an explicit `-c` pointing at
 `configs/yamllint.yml`, so a repo-local `.yamllint` is never read by the gate and is not required.
-| `terraform` | `terraform fmt -check -recursive` |
 
 **JS repos lint at the pinned versions, not their own.** `npm ci` still runs, because a repo's
 `eslint.config.mjs` imports its own plugins (`globals`, `eslint-config-next`, `@eslint/js`) and
@@ -84,7 +84,7 @@ The rows still outstanding are the ones with a testable surface and no suite yet
 ## Ansible wiring check
 
 `reusable-ansible-wiring.yml` (no `language:` input) is called by `curate-ansible-deployment` and
-all 7 `ansible-*` role repos. It assembles the deploy repo and every `penwern.*` role at `main`
+all 6 `ansible-*` role repos. It assembles the deploy repo and every `penwern.*` role at `main`
 (the caller's own repo is used at the PR head instead), installs the galaxy roles and collections
 from the deploy repo's `requirements.yml`, runs `ansible-playbook --syntax-check` on `curate.yml`
 and `monitoring.yml`, then runs `scripts/check-ansible-tags.sh`: every tag named after `--tags`,
