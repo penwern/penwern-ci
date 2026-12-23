@@ -154,6 +154,12 @@ fail loud (all modes), else any findings → `gate` fails / `advisory` reports, 
    on:
      push: { branches: [main] }
      pull_request: { branches: [main] }
+   permissions:
+     contents: read
+   # A new push to a PR cancels its older run. Never on release or publish workflows.
+   concurrency:
+     group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+     cancel-in-progress: true
    jobs:
      lint:
        uses: penwern/penwern-ci/.github/workflows/reusable-lint.yml@v1
@@ -164,6 +170,9 @@ fail loud (all modes), else any findings → `gate` fails / `advisory` reports, 
          PENWERN_CI_APP_CLIENT_ID: ${{ secrets.PENWERN_CI_APP_CLIENT_ID }}
          PENWERN_CI_APP_PRIVATE_KEY: ${{ secrets.PENWERN_CI_APP_PRIVATE_KEY }}
    ```
+
+   One call lints one language. A repo with a second language adds a second job to the same
+   file, for example `lint-python` with `language: python`.
 
 4. Commit in the target repo (config + caller + format sweep as separate commits).
 
