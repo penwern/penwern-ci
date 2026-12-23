@@ -38,7 +38,7 @@ jobs:
           }
           clone_ok=0
           clone_attempted=0
-          while IFS=$'\t' read -r repo lang mode owner || [ -n "$repo" ]; do
+          while IFS=$'\t' read -r repo lang _ || [ -n "$repo" ]; do
             case "$repo" in '#'*|'') continue;; esac
             clone_attempted=$((clone_attempted + 1))
             tmp="$(mktemp -d)"

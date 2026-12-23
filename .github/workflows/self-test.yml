@@ -47,5 +47,12 @@ jobs:
         with:
           terraform_version: ${{ env.TERRAFORM_VERSION }}
           terraform_wrapper: false
+      - name: Lint the scripts and workflows
+        # client-id is a real input of create-github-app-token v3; actionlint 1.7.12 does not know it yet
+        run: |
+          pip install shellcheck-py==0.12.0.1 actionlint-py==1.7.12.25
+          # SC2337: one known hit, in the health poll of scripts/bootstrap-cells.sh
+          shellcheck --severity=warning --exclude=SC2337 scripts/*.sh tests/*.sh
+          actionlint -ignore '"(app|client)-id"'
       - name: Run the bash test suite
         run: bash tests/run.sh
