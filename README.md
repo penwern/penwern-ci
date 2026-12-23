@@ -292,7 +292,7 @@ Trade-offs to know:
 | ansible-curate | ansible | gate | gate | gate | platform |
 | ansible-mongodb | ansible | gate | none | gate | platform |
 | ansible-nats | ansible | gate | none | gate | platform |
-| ansible-grafana | ansible | gate | none | gate | platform |
+| ansible-grafana | ansible | gate | gate | gate | platform |
 | ansible-minio | ansible | gate | none | gate | platform |
 | aws-manager | terraform | gate | none | advisory | platform |
 | curate-auth-broker | go | gate | gate | gate | platform |
