@@ -11,10 +11,9 @@ fi
 # ruff fragment must be the canonical select set
 assert_contains "$(cat configs/ruff.pyproject-fragment.toml)" 'select = ["E", "F", "W", "I", "B", "UP", "S"]' "configs: ruff select set"
 
-# tool versions pinned
-. configs/tool-versions.env
-assert_eq "$GOLANGCI_VERSION" "v2.15.0" "configs: golangci pin"
-assert_eq "$RUFF_VERSION" "0.17.7" "configs: ruff pin"
+# Check the shape, not the values: a copy of a version here fails every Renovate bump, and
+# Renovate stops updating a PR once someone pushes the matching edit to it.
+assert_eq "$(grep -Evc '^[A-Z_]+_VERSION=v?[0-9]+(\.[0-9]+)*$' configs/tool-versions.env)" "0" "configs: every tool pin is an exact version"
 
 # gitleaks findings template: only location fields, never Secret, Match or Line.
 assert_eq "$(grep -Eo '\.[A-Za-z]+' configs/gitleaks-findings.tmpl | LC_ALL=C sort -u | tr '\n' ' ')" ".File .Fingerprint .RuleID .StartLine " "configs: gitleaks template prints location fields only"
