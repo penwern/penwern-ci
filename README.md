@@ -217,11 +217,10 @@ land breaking engine changes carefully (the self-test gates `main`, but consumer
 
 ## Dependabot convention
 
-`.github/dependabot.yml` in each repo tracks its **application** dependencies (gomod / pip / npm /
-terraform). The `github-actions` ecosystem is included **only** in repos that have bespoke workflows
-referencing pinned third-party actions (e.g. `actions/checkout@v6`). Pure-caller repos — whose
-workflows only `uses: …@v1` — **omit** `github-actions`, because Dependabot cannot bump a moving
-major tag. penwern-ci itself carries the `github-actions` updater for the shared workflows.
+The standard is [`configs/dependabot-convention.md`](configs/dependabot-convention.md): the repo's
+dependency ecosystem, `github-actions`, and `docker` where there is a Dockerfile. In a repo whose
+workflows only call `@v1`, the `github-actions` entry has nothing to update yet and does no harm; it
+covers the first third-party action somebody adds.
 
 ### Dependabot auto-merge (opt-in)
 

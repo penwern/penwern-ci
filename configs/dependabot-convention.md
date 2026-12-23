@@ -7,10 +7,11 @@ Canonical Dependabot setup for Penwern repos. This is **reference documentation*
 | Attribute | Value |
 |---|---|
 | Schedule | `weekly`, `day: monday`, `time: "06:00"`, `timezone: "Europe/London"` |
-| Primary ecosystem (`pip` / `gomod` / `npm`) — `open-pull-requests-limit` | **10** |
+| Primary ecosystem (`uv` / `gomod` / `npm` / `terraform`): `open-pull-requests-limit` | **10** |
 | `github-actions` ecosystem — `open-pull-requests-limit` | **10** |
+| `docker` ecosystem | in every repo with a Dockerfile, grouped the same way |
 | Grouping | one group per ecosystem, `patterns: ["*"]`, `update-types: ["minor", "patch"]` (majors stay individual for review) |
-| `commit-message.prefix` | `"deps"` (and `"deps(actions)"` for the github-actions ecosystem) |
+| `commit-message.prefix` | `"chore"` with `include: "scope"`, which gives `chore(deps): ...` |
 
 ### Rationale
 - **10 for the primary ecosystem** (vs Dependabot's default of 5): app/library deps churn more; 10 avoids silently dropping bumps.
@@ -21,12 +22,12 @@ Canonical Dependabot setup for Penwern repos. This is **reference documentation*
 - **`penwern-a3m`** — `pip` with `open-pull-requests-limit: 0` (security advisories only, no version-bump PRs). Intentional; leave as-is.
 - **`proton`** — no Dependabot yet (separate multi-component round).
 
-## Canonical snippet (pip primary + github-actions)
+## Canonical snippet (uv primary + github-actions)
 
 ```yaml
 version: 2
 updates:
-  - package-ecosystem: "pip"            # or "gomod" / "npm"
+  - package-ecosystem: "uv"             # or "gomod" / "npm" / "terraform"
     directory: "/"
     schedule:
       interval: "weekly"
@@ -35,7 +36,8 @@ updates:
       timezone: "Europe/London"
     open-pull-requests-limit: 10
     commit-message:
-      prefix: "deps"
+      prefix: "chore"
+      include: "scope"
     groups:
       minor-and-patch:
         patterns: ["*"]
@@ -50,7 +52,8 @@ updates:
       timezone: "Europe/London"
     open-pull-requests-limit: 10
     commit-message:
-      prefix: "deps(actions)"
+      prefix: "chore"
+      include: "scope"
     groups:
       actions:
         patterns: ["*"]
@@ -60,6 +63,3 @@ updates:
 ## Gotchas (learned the hard way)
 - **Unpinned / `>=`-floored requirements break grouping.** Dependabot diffs semver against a *pinned* current version; bare or `>=` deps file one PR each and bypass the group. Pin with `==`. (Hit `curate-storage-reporting` and `curate-calm-integration-backend` — both fixed 2026-05-30.)
 - **UTF-16 `requirements.txt` is unparseable** → 0 PRs ever (and breaks `pip install -r`). Keep files UTF-8. (Hit `sharepoint-python-server`, from PowerShell `pip freeze >`; fixed 2026-05-30.)
-
-## Status (2026-05-30)
-Conventions are consistent across the fleet except two limit outliers being aligned: `curate-preservation-api` (github-actions was 10 → 5) and `curate-manager` (second `pip` block was 5 → 10).
