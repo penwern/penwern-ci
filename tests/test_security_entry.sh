@@ -55,3 +55,14 @@ assert_exit "$ec" 3 "security-entry: unknown repo -> 3"
 # invalid security-mode -> 4
 ( _se sec-bad go "$_se_root" >/tmp/se8.out 2>&1 ); ec=$?
 assert_exit "$ec" 4 "security-entry: invalid security-mode -> 4"
+
+# missing repo root -> infra 2, not a skip
+( _se sec-adv go "$_se_root/does-not-exist" >/tmp/se9.out 2>&1 ); ec=$?
+assert_exit "$ec" 2 "security-entry: missing repo-root -> infra 2, advisory too"
+
+# an exit code run-security.sh should never give is infra in every mode (see test_lint_entry.sh)
+_se_fake="$(mktmp)"; cp scripts/*.sh "$_se_fake/"; stub "$_se_fake" run-security.sh 'exit 137'
+for _slug in sec-adv sec-gate; do
+  PENWERN_REGISTRY="$_se_reg" bash "$_se_fake/security-entry.sh" "$_slug" go "$_se_root" >/tmp/se10.out 2>&1; ec=$?
+  assert_exit "$ec" 2 "security-entry: unexpected run-security exit is infra 2 ($_slug)"
+done

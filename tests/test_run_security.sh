@@ -14,6 +14,7 @@ for _tool in gitleaks govulncheck pip-audit trivy npm uv; do
     echo '#!/usr/bin/env bash'
     # Optional arg log (STUB_<TOOL>_LOG=file) so tests can assert how a scanner was invoked.
     echo "if [ -n \"\${$_log:-}\" ]; then printf '%s\\n' \"\$*\" >> \"\$$_log\"; fi"
+    echo "if [ -n \"\${$_log:-}\" ]; then echo \"\$PWD\" >> \"\$$_log.cwd\"; fi"
     echo "exit \${$_var:-0}"
   } > "$_secbin/$_tool"
   chmod +x "$_secbin/$_tool"
@@ -124,3 +125,35 @@ assert_eq "$(cat "$_palog3" 2>/dev/null)" "-r requirements.txt" "no uv.lock: pip
 _gllog="$(mktmp)/gl.log"
 ( STUB_GITLEAKS_LOG="$_gllog" _rs go "$_sec_go" >/tmp/rs19.out 2>&1 ); ec=$?
 assert_eq "$(cat "$_gllog" 2>/dev/null)" "detect --no-git --no-banner --redact --report-format template --report-template $PWD/configs/gitleaks-findings.tmpl --report-path - --source ." "gitleaks: location-only template report to stdout"
+
+# every scanner scans the caller's repo, and each is told to fail on what it finds
+_cwdlog="$(mktmp)"
+( STUB_GITLEAKS_LOG="$_cwdlog/gl" STUB_TRIVY_LOG="$_cwdlog/tv" STUB_NPM_LOG="$_cwdlog/npm" _rs js-vanilla "$_sec_js" >/tmp/rs20.out 2>&1 ); ec=$?
+assert_exit "$ec" 0 "run-security js: logged run -> 0"
+assert_eq "$(cat "$_cwdlog"/*.cwd | sort | uniq -c | tr -s ' ')" " 3 $_sec_js" "run-security: gitleaks, npm audit and trivy all run in the caller's repo"
+assert_eq "$(cat "$_cwdlog/tv")" "config --quiet --exit-code 1 ." "trivy: findings give a non-zero exit"
+assert_eq "$(cat "$_cwdlog/npm")" "audit --audit-level=high" "npm audit: high and critical fail"
+
+# any other exit code from any scanner is infra 2, even when another scanner has findings
+while read -r _tool _lang _root; do
+  _var="STUB_$(printf '%s' "$_tool" | tr 'a-z-' 'A-Z_')_RC"
+  for _rc in 2 127; do
+    ( [ "$_tool" = trivy ] || export STUB_TRIVY_RC=1; export "$_var=$_rc"; _rs "$_lang" "$_root" >/tmp/rs21.out 2>&1 ); ec=$?
+    assert_exit "$ec" 2 "run-security $_lang: $_tool exit $_rc -> infra 2"
+  done
+  # and a scanner that is not installed is infra 2, not a skipped scan
+  _nopath="$(tools_dir)"
+  for _t in "$_secbin"/*; do [ "${_t##*/}" = "$_tool" ] || cp "$_t" "$_nopath/"; done
+  ( PATH="$_nopath" bash scripts/run-security.sh "$_lang" "$_root" >/tmp/rs22.out 2>&1 ); ec=$?
+  assert_exit "$ec" 2 "run-security $_lang: $_tool missing -> infra 2"
+  assert_contains "$(cat /tmp/rs22.out)" "$_tool not on PATH" "run-security $_lang: names the missing $_tool"
+done <<ROWS
+gitleaks terraform $_sec_go
+govulncheck go $_sec_go
+pip-audit python $_sec_py
+npm js-vanilla $_sec_js
+trivy terraform $_sec_go
+ROWS
+
+( _rs js-vanilla "$_sec_go" >/tmp/rs23.out 2>&1 ); ec=$?
+assert_exit "$ec" 2 "run-security js: no package-lock.json -> infra 2"

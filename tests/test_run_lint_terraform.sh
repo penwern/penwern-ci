@@ -25,4 +25,15 @@ if command -v terraform >/dev/null 2>&1; then
   # Dirty fixture: needs formatting -> fmt rc 3 -> findings -> exit 1.
   bash scripts/run-lint.sh terraform fixtures/terraform-dirty >/tmp/rltf_dirty.out 2>&1; ec=$?
   assert_exit "$ec" 1 "run-lint terraform: fmt findings fail the gate (exit 1)"
+
+  # The same file one level down: modules live in subfolders, so the check must recurse.
+  _tf_deep="$(mktmp)"; cp fixtures/terraform-clean/main.tf "$_tf_deep/"; mkdir "$_tf_deep/modules"
+  cp fixtures/terraform-dirty/main.tf "$_tf_deep/modules/"
+  bash scripts/run-lint.sh terraform "$_tf_deep" >/tmp/rltf_deep.out 2>&1; ec=$?
+  assert_exit "$ec" 1 "run-lint terraform: findings in a subfolder fail the gate"
+
+  # A file that does not parse is an infra error, not a formatting finding and not a pass.
+  printf 'resource "x" {\n' > "$_tf_deep/modules/main.tf"
+  bash scripts/run-lint.sh terraform "$_tf_deep" >/tmp/rltf_bad.out 2>&1; ec=$?
+  assert_exit "$ec" 2 "run-lint terraform: a syntax error is infra 2"
 fi

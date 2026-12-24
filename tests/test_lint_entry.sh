@@ -159,3 +159,11 @@ assert_exit "$ec" 3 "lint-entry ansible: unknown slug exits 3"
 # 4. infra-adv + missing repo-root -> exit 2 (double-check advisory does not mask §6 infra)
 _leans ansible-infra-adv ansible fixtures/ansible-does-not-exist >/tmp/le_ans4.out 2>&1; ec=$?
 assert_exit "$ec" 2 "lint-entry ansible: advisory + missing repo-root exits 2 (§6 invariant)"
+
+# An exit code run-lint.sh should never give (killed by the runner, say) is infra in every mode.
+# The gate scripts find their siblings by folder, so a copy with a fake sibling can produce one.
+_fake="$(mktmp)"; cp scripts/*.sh "$_fake/"; stub "$_fake" run-lint.sh 'exit 137'
+for _slug in adv-go gate-go; do
+  PENWERN_REGISTRY="$_reg" bash "$_fake/lint-entry.sh" "$_slug" go fixtures/go-clean >/tmp/le_137.out 2>&1; ec=$?
+  assert_exit "$ec" 2 "lint-entry: unexpected run-lint exit is infra 2 ($_slug)"
+done
