@@ -60,3 +60,29 @@ echo "      TASK TAGS: [infra]"
 STUB
 out="$(_ctrun)"; ec=$?
 assert_exit "$ec" 2 "check-ansible-tags: one failed listing exits 2"
+
+# Every place a tag can be named is read: --skip-tags, CLAUDE.md, scripts, and docs that name good tags too
+cat > "$_ct/bin/ansible-playbook" <<'STUB'
+#!/usr/bin/env bash
+[ "$2" = --list-tags ] || exit 64
+case "$1" in
+  curate.yml) echo "      TASK TAGS: [cells, infra]" ;;
+  monitoring.yml) echo "  play #1 (x): y	TAGS: [grafana]" ;;
+  *) exit 64 ;;
+esac
+STUB
+_ct_none() { printf 'ansible-playbook curate.yml --tags infra\n' > "$_ct/repo/README.md"; printf 'x\n' | tee "$_ct/repo/CLAUDE.md" > "$_ct/repo/scripts/a.sh"; }
+_ct_miss() {  # message
+  out="$(_ctrun)"; ec=$?
+  assert_exit "$ec" 1 "check-ansible-tags: $1 fails"
+  assert_contains "$out" "tag not in any playbook: gone" "check-ansible-tags: $1 is named"
+}
+_ct_none; printf 'ansible-playbook curate.yml --skip-tags gone\n' >> "$_ct/repo/README.md"; _ct_miss "a missing --skip-tags tag"
+_ct_none; printf 'ansible-playbook curate.yml --tags=gone\n' > "$_ct/repo/CLAUDE.md"; _ct_miss "a missing tag in CLAUDE.md"
+_ct_none; printf './deploy.sh -l host -t gone\n' > "$_ct/repo/scripts/a.sh"; _ct_miss "a missing tag in a script"
+_ct_none; printf 'ansible-playbook monitoring.yml --tags grafana,cells\n' >> "$_ct/repo/README.md"
+printf 'ansible-playbook curate.yml --tags all,never,tagged,untagged\n' > "$_ct/repo/CLAUDE.md"
+out="$(_ctrun)"; ec=$?
+assert_exit "$ec" 0 "check-ansible-tags: tags of either playbook and Ansible's own selectors are known ($out)"
+bash scripts/check-ansible-tags.sh "$_ct/nope" >/dev/null 2>&1; ec=$?
+assert_exit "$ec" 2 "check-ansible-tags: missing deploy repo exits 2"
