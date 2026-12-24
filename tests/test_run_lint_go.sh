@@ -36,3 +36,22 @@ STUB
 chmod +x "$_stub/go"
 REAL_GO="$(command -v go)" PATH="$_stub:$PATH" bash scripts/run-lint.sh go fixtures/go-clean >/tmp/rl_dl.out 2>&1; ec_dl=$?
 assert_exit "$ec_dl" 1 "run-lint go: stderr download lines before the diff still report findings"
+
+# infra: no golangci-lint, no go, or no canonical config is exit 2, never a pass
+PATH="$(tools_dir go)" bash scripts/run-lint.sh go fixtures/go-clean >/tmp/rl_nogcl.out 2>&1; ec=$?
+assert_exit "$ec" 2 "run-lint go: golangci-lint not on PATH exits 2"
+assert_contains "$(cat /tmp/rl_nogcl.out)" "golangci-lint not installed" "run-lint go: names the missing golangci-lint"
+_nogo="$(tools_dir)"; stub "$_nogo" golangci-lint 'exit 0'
+PATH="$_nogo" bash scripts/run-lint.sh go fixtures/go-clean >/tmp/rl_nogo.out 2>&1; ec=$?
+assert_exit "$ec" 2 "run-lint go: go not on PATH exits 2"
+PATH="$_nogo:$PATH" PENWERN_CI_ROOT="$(mktmp)" bash scripts/run-lint.sh go fixtures/go-clean >/tmp/rl_nocfg.out 2>&1; ec=$?
+assert_exit "$ec" 2 "run-lint go: missing canonical config exits 2"
+
+# golangci-lint runs with the canonical config, and its findings fail the gate when go.mod is tidy
+_gcl="$(mktmp)"
+# shellcheck disable=SC2016
+stub "$_gcl" golangci-lint '[ "$*" = "run ./... --config $WANT_CFG" ] || exit 64; exit "${GCL_RC:-0}"'
+_glrun() { PATH="$_gcl:$PATH" WANT_CFG="$PWD/configs/golangci.yml" bash scripts/run-lint.sh go fixtures/go-clean >/tmp/rl_gcl.out 2>&1; echo $?; }
+assert_eq "$(_glrun)" "0" "run-lint go: golangci-lint gets the canonical config"
+assert_eq "$(GCL_RC=1 _glrun)" "1" "run-lint go: golangci-lint findings alone fail the gate"
+assert_eq "$(GCL_RC=3 _glrun)" "2" "run-lint go: golangci-lint exit 3 is infra 2"

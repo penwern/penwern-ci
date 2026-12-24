@@ -86,3 +86,43 @@ assert_eq "$out" "none" "resolve security: kind=test still reads col 5 (none)"
 out="$(bash scripts/resolve-mode.sh curate-format-reporting bad-kind 2>&1)"; ec=$?
 assert_exit "$ec" 2 "resolve: invalid kind exits 2"
 assert_contains "$out" "invalid kind" "resolve: invalid kind message"
+
+# --- damaged registry lines fail loud, for every kind ---
+_dm_reg="$(mktmp)/dm-reg.tsv"
+{
+  printf '# repo\tlanguage\tmode\towner\ttest-mode\tsecurity-mode\n'
+  printf '#dm-off\tgo\tgate\tt\tgate\tgate\n'      # commented out
+  printf 'dm-longer\tgo\tgate\tt\tgate\tgate\n'     # another repo whose name starts the same
+  printf 'dm-spaces  go  gate  t  gate  gate\n'      # spaces, not tabs
+  printf 'dm-short\tgo\n'                            # columns missing
+  printf 'dm-empty\tgo\t\tt\t\t\n'                  # columns empty
+  printf 'dm-none\tgo\tnone\tt\tgate\tgate\n'       # none is not a lint mode
+  printf 'dm-crlf\tgo\tgate\tt\tgate\tgate\r\n'     # saved with Windows line endings
+} > "$_dm_reg"
+_dm() { PENWERN_REGISTRY="$_dm_reg" bash scripts/resolve-mode.sh "$1" "$2" 2>/dev/null; echo "$?"; }
+for _k in lint test security; do
+  for _r in dm-off '#dm-off' dm dm-spaces; do
+    assert_eq "$(_dm "$_r" $_k)" "3" "resolve $_k: '$_r' is not registered -> 3, no mode printed"
+  done
+  for _r in dm-short dm-empty; do
+    assert_eq "$(_dm $_r $_k)" "4" "resolve $_k: $_r has no mode -> 4, no mode printed"
+  done
+done
+assert_eq "$(_dm dm-none lint)" "4" "resolve lint: none is not a valid lint mode -> 4"
+assert_eq "$(_dm dm-crlf security)" "4" "resolve security: a CRLF line -> 4"
+out="$(PENWERN_REGISTRY=/nonexistent/reg.tsv bash scripts/resolve-mode.sh dm-longer 2>/dev/null)"; ec=$?
+assert_eq "$ec$out" "2" "resolve: missing registry -> 2, no mode printed"
+
+# --- the real registry: the shape every gate relies on. No repo's mode is pinned here. ---
+_reg_bad="$(grep -v '^#' registry.tsv | awk -F'\t' 'NF != 6 || seen[$1]++ {print $1}')"
+assert_eq "$_reg_bad" "" "registry.tsv: every row has 6 tab-separated columns and is listed once"
+_empty="$(mktmp)"
+while read -r _r _ || [ -n "$_r" ]; do
+  case "$_r" in '#'*) continue ;; esac
+  for _k in lint test security; do
+    bash scripts/resolve-mode.sh "$_r" $_k >/dev/null 2>&1; ec=$?
+    assert_exit "$ec" 0 "registry.tsv: $_r has a valid $_k mode"
+  done
+  out="$(bash scripts/sync-config.sh "$_r" "$_empty" --check 2>&1)"
+  assert_eq "$(grep -cE 'not implemented|not registered' <<<"$out")" "0" "registry.tsv: $_r has a known language"
+done < registry.tsv

@@ -363,3 +363,93 @@ for _mode in "" --check --update; do
   assert_exit "$ec" 0 "js-electron sync ${_mode:-default}: no-op, exits 0"
 done
 assert_eq "$(ls -A "$_el_dir" | wc -l | tr -d ' ')" "0" "js-electron sync: writes no config files"
+
+# ---------------------------------------------------------------------------
+# What sync-config must never do to somebody's repo. Every case runs in a folder that also
+# holds files sync-config does not own, and compares the whole folder before and after.
+# ---------------------------------------------------------------------------
+_sfreg="$(mktmp)/safe-reg.tsv"
+for _l in go python js-vanilla js-next ansible cobol; do printf 'safe-%s\t%s\tgate\tt\tnone\tnone\n' "$_l" "$_l"; done > "$_sfreg"
+_sf() { PENWERN_REGISTRY="$_sfreg" bash scripts/sync-config.sh "$@" >/tmp/sf.out 2>&1; echo $?; }
+# language, file in the repo, canonical file
+_sf_files() {
+  case "$1" in
+    go)         echo ".golangci.yml golangci.yml" ;;
+    python)     echo "pyproject.toml ruff.pyproject-fragment.toml" ;;
+    js-vanilla) printf '%s\n' "eslint.config.mjs eslint.vanilla.mjs" ".prettierrc.json prettierrc.json" ;;
+    js-next)    printf '%s\n' "eslint.config.mjs eslint.next.mjs" ".prettierrc.json prettierrc.json" ;;
+    ansible)    printf '%s\n' ".ansible-lint ansible-lint.yml" ".yamllint yamllint.yml" ;;
+  esac
+}
+_sf_new() {  # language -> a repo in sync, plus files of its own
+  local d f c; d="$(mktmp)"; mkdir "$d/src"
+  echo '{"name":"mine"}' > "$d/package.json"; echo 'mine' > "$d/src/.golangci.yml"; echo 'mine' > "$d/README.md"
+  while read -r f c; do cp "configs/$c" "$d/$f"; done < <(_sf_files "$1")
+  echo "$d"
+}
+
+for _l in go python js-vanilla js-next ansible; do
+  while read -r _f _c; do
+    # Drift in this file alone is seen, by --check and by the default mode, and neither writes
+    _d="$(_sf_new $_l)"; printf '\n# mine\n' >> "$_d/$_f"
+    _was="$(tree_sum "$_d")"
+    assert_eq "$(_sf safe-$_l "$_d" --check)" "1" "sync $_l --check: drift in $_f alone exits 1"
+    assert_contains "$(cat /tmp/sf.out)" "-# mine" "sync $_l --check: the diff shows the drift in $_f"
+    assert_eq "$(tree_sum "$_d")" "$_was" "sync $_l --check: writes nothing when $_f drifted"
+    assert_eq "$(_sf safe-$_l "$_d")" "2" "sync $_l: refuses when $_f alone drifted"
+    assert_eq "$(tree_sum "$_d")" "$_was" "sync $_l: a refusal leaves $_f and the rest as they were"
+
+    # --update repairs that file and touches nothing else
+    assert_eq "$(_sf safe-$_l "$_d" --update)" "0" "sync $_l --update: exits 0 for $_f"
+    assert_eq "$(_sf safe-$_l "$_d" --check)" "0" "sync $_l --update: $_f is in sync afterwards"
+    assert_eq "$(tree_sum "$_d" | grep -vF " ./$_f")" "$(grep -vF " ./$_f" <<<"$_was")" "sync $_l --update: only $_f changed"
+
+    # A canonical file that is not there is an error, and the repo's good file stays
+    _noroot="$(mktmp)"; mkdir "$_noroot/configs"
+    for _o in configs/*; do [ "$_o" = "configs/$_c" ] || cp "$_o" "$_noroot/configs/"; done
+    printf '\n# mine\n' >> "$_d/$_f"; _was="$(tree_sum "$_d")"
+    for _m in "" --check --update; do
+      # shellcheck disable=SC2086
+      assert_eq "$(PENWERN_CI_ROOT="$_noroot" _sf safe-$_l "$_d" $_m)" "2" "sync $_l ${_m:-default}: missing canonical $_c exits 2"
+      assert_eq "$(tree_sum "$_d")" "$_was" "sync $_l ${_m:-default}: missing canonical $_c changes nothing"
+    done
+  done < <(_sf_files $_l)
+
+  # An empty repo: --check says so and still writes nothing
+  _d="$(mktmp)"
+  assert_eq "$([ "$(_sf safe-$_l "$_d" --check)" -ne 0 ] && echo drift)" "drift" "sync $_l --check: absent config is drift"
+  assert_eq "$(ls -A "$_d")" "" "sync $_l --check: does not create the absent config"
+done
+
+# The two-file languages: with one file missing and the other in sync, only the missing one is written
+for _l in js-vanilla js-next ansible; do
+  while read -r _f _c; do
+    _d="$(mktmp)"
+    while read -r _of _oc; do [ "$_of" = "$_f" ] || cp "configs/$_oc" "$_d/$_of"; done < <(_sf_files $_l)
+    assert_eq "$(_sf safe-$_l "$_d")" "0" "sync $_l: writes a missing $_f"
+    assert_eq "$(cmp "configs/$_c" "$_d/$_f" 2>&1)" "" "sync $_l: the missing $_f is the canonical file"
+  done < <(_sf_files $_l)
+done
+
+# pyproject.toml is shared: everything outside [tool.ruff*] belongs to the repo and must survive,
+# wherever the ruff block sits, byte for byte
+_pyd="$(mktmp)"
+_py_head=$'[project]\nname = "mine"\ndependencies = [\n    "httpx",  # pinned elsewhere\n]\n'
+_py_tail=$'[tool.pytest.ini_options]\naddopts = "-q"\n\n[[tool.uv.index]]\nurl = "https://example.com/simple"\n'
+_py_canon="$(sed -n '/^\[tool\.ruff/,$p' configs/ruff.pyproject-fragment.toml)"
+printf '%s\n[tool.ruff]\nline-length = 88\n\n[tool.ruff.lint]\nselect = ["E"]\n\n%s' "$_py_head" "$_py_tail" > "$_pyd/pyproject.toml"
+assert_eq "$(_sf safe-python "$_pyd" --update)" "0" "sync python --update: ruff block in the middle exits 0"
+assert_eq "$(cat "$_pyd/pyproject.toml")" "$_py_head"$'\n'"$_py_tail"$'\n'"$_py_canon" \
+  "sync python --update: keeps every other section and replaces only the ruff block"
+_was="$(cat "$_pyd/pyproject.toml")"
+assert_eq "$(_sf safe-python "$_pyd" --update)" "0" "sync python --update: a second run exits 0"
+assert_eq "$(cat "$_pyd/pyproject.toml")" "$_was" "sync python --update: a second run changes nothing"
+printf '%s\n%s' "$_py_head" "$_py_tail" > "$_pyd/pyproject.toml"
+assert_eq "$(_sf safe-python "$_pyd")" "0" "sync python: append exits 0"
+assert_eq "$(cat "$_pyd/pyproject.toml")" "$_py_head"$'\n'"$_py_tail"$'\n'"$_py_canon" "sync python: append keeps every other section"
+
+# A language sync-config does not know, or a target that is not there, is an error
+assert_eq "$(_sf safe-cobol "$_pyd")" "2" "sync: unknown language exits 2"
+assert_eq "$(_sf safe-cobol "$_pyd" --check)" "2" "sync --check: unknown language is not reported as in sync"
+assert_eq "$(_sf safe-go "$_pyd/nope" --check)" "2" "sync --check: missing target exits 2"
+assert_eq "$(PENWERN_REGISTRY=/nonexistent/reg.tsv bash scripts/sync-config.sh safe-go "$_pyd" --check >/dev/null 2>&1; echo $?)" "2" "sync --check: missing registry exits 2"

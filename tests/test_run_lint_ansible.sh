@@ -26,6 +26,37 @@ PATH="$_stripped_path" bash scripts/run-lint.sh ansible "$_ans_root" >/tmp/rlans
 assert_exit "$ec" 2 "run-lint ansible: ansible-lint not on PATH exits 2"
 assert_contains "$(cat /tmp/rlans_nopath.out)" "ansible-lint" "run-lint ansible: not-on-PATH message mentions ansible-lint"
 
+# Both tools gate, each with its own exit codes. The stubs accept only the calls the gate should make.
+_ans_repo="$(mktmp)"; git -C "$_ans_repo" init -q; mkdir "$_ans_repo/tasks"
+printf 'a: 1\n' | tee "$_ans_repo/top.yml" "$_ans_repo/tasks/main.yaml" > "$_ans_repo/untracked.yml"
+git -C "$_ans_repo" add top.yml tasks
+_ans_bin="$(mktmp)"
+# shellcheck disable=SC2016
+stub "$_ans_bin" yamllint 'echo "yamllint $*"; exit "${YL_RC:-0}"'
+# shellcheck disable=SC2016
+stub "$_ans_bin" ansible-lint '[ "$*" = . ] && [ -f top.yml ] && [ -s "$ANSIBLE_VAULT_PASSWORD_FILE" ] && exit "${AL_RC:-0}"; exit 64'
+_ansrun() { PATH="$_ans_bin:$PATH" bash scripts/run-lint.sh ansible "$_ans_repo" >/tmp/rlans_rc.out 2>&1; echo $?; }
+assert_eq "$(_ansrun)" "0" "run-lint ansible: both tools clean -> 0"
+assert_contains "$(cat /tmp/rlans_rc.out)" "yamllint -c $PWD/configs/yamllint.yml tasks/main.yaml top.yml" \
+  "run-lint ansible: yamllint gets the canonical config and every tracked .yml and .yaml"
+assert_eq "$(YL_RC=1 _ansrun)" "1" "run-lint ansible: yamllint errors alone fail the gate"
+assert_eq "$(AL_RC=2 _ansrun)" "1" "run-lint ansible: ansible-lint violations alone fail the gate"
+for _rc in 1 3 4 127; do
+  assert_eq "$(AL_RC=$_rc _ansrun)" "2" "run-lint ansible: ansible-lint exit $_rc is a crash, not a verdict -> infra 2"
+done
+_ans_path="$(tools_dir git xargs mktemp rm)"; cp "$_ans_bin/ansible-lint" "$_ans_path/"
+PATH="$_ans_path" bash scripts/run-lint.sh ansible "$_ans_repo" >/tmp/rlans_noyl.out 2>&1; ec=$?
+assert_exit "$ec" 2 "run-lint ansible: yamllint not on PATH exits 2"
+assert_contains "$(cat /tmp/rlans_noyl.out)" "yamllint not on PATH" "run-lint ansible: names the missing yamllint"
+
+if command -v yamllint >/dev/null 2>&1; then
+  # The real yamllint with the canonical config: trailing spaces are an error, not a warning
+  _ans_al="$(mktmp)"; cp "$_ans_bin/ansible-lint" "$_ans_al/"
+  printf -- '---\na: 1   \n' > "$_ans_repo/top.yml"
+  PATH="$_ans_al:$PATH" bash scripts/run-lint.sh ansible "$_ans_repo" >/tmp/rlans_ylreal.out 2>&1; ec=$?
+  assert_exit "$ec" 1 "run-lint ansible: the canonical yamllint config fails trailing spaces"
+fi
+
 # Runtime smoke tests — only when ansible-lint is locally installed (skip otherwise)
 if command -v ansible-lint >/dev/null 2>&1; then
   # Vault fixture: playbook references a vault-encrypted host_vars file. Without the

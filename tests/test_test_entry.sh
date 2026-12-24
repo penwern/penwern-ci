@@ -11,6 +11,8 @@ printf 'py-notests-adv\tpython\tgate\tt\tadvisory\n' >> "$_treg"
 printf 'go-pass-gate\tgo\tgate\tt\tgate\n'           >> "$_treg"
 printf 'go-fail-gate\tgo\tgate\tt\tgate\n'           >> "$_treg"
 printf 'go-race-gate\tgo\tgate\tt\tgate\n'           >> "$_treg"
+printf 'other-gate\tany\tgate\tt\tgate\n'              >> "$_treg"
+printf 'other-adv\tany\tgate\tt\tadvisory\n'           >> "$_treg"
 printf 'bad-tmode\tpython\tgate\tt\tgarbage\n'       >> "$_treg"
 
 _te() { PENWERN_REGISTRY="$_treg" bash scripts/test-entry.sh "$@"; }
@@ -70,3 +72,26 @@ assert_exit "$ec" 1 "test-entry go: gate failing -> 1"
 # fixture passes under plain `go test` and is only caught by `go test -race`)
 _te go-race-gate go fixtures/go-tests-race >/tmp/te13.out 2>&1; ec=$?
 assert_exit "$ec" 1 "test-entry go: gate + data race -> 1 (-race enabled)"
+
+# Every language's command and exit-code mapping, with stub runners that accept only the exact
+# call, made from the repo root
+_tebin="$(mktmp)"; _teroot="$(mktmp)"; : > "$_teroot/here"
+# shellcheck disable=SC2016
+{
+stub "$_tebin" npm    '[ -f here ] && [ "$*" = test ] && exit "${TOOL_RC:-0}"; exit 64'
+stub "$_tebin" python '[ -f here ] && [ "$*" = "-m pytest -q -n auto tests" ] && exit "${TOOL_RC:-0}"; exit 64'
+stub "$_tebin" go     '[ -f here ] && [ "$*" = "test -race -cover -count=1 ./..." ] && exit "${TOOL_RC:-0}"; exit 64'
+stub "$_tebin" pytest '[ -f here ] && [ "$*" = "-m not integration --cov --cov-config=$CI_ROOT/configs/coveragerc --cov-report=term-missing" ] && exit "${TOOL_RC:-0}"; exit 64'
+}
+assert_eq "$(ls configs/coveragerc)" "configs/coveragerc" "test-entry py: the coverage config it passes exists"
+_testub() { CI_ROOT="$PWD" PATH="$_tebin:$PATH" PENWERN_REGISTRY="$_treg" bash scripts/test-entry.sh "$1" "$2" "$_teroot" >/tmp/te_stub.out 2>&1; echo $?; }
+for _lang in python go js-vanilla js-next ansible; do
+  assert_eq "$(_testub other-gate $_lang)" "0" "test-entry $_lang: the documented command passes -> 0"
+  assert_eq "$(TOOL_RC=1 _testub other-gate $_lang)" "1" "test-entry $_lang: gate failing -> 1"
+  assert_eq "$(TOOL_RC=1 _testub other-adv $_lang)" "0" "test-entry $_lang: advisory failing -> 0"
+  assert_contains "$(cat /tmp/te_stub.out)" "has test failures" "test-entry $_lang: advisory still reports the failure"
+  for _rc in 2 5 127 137; do
+    assert_eq "$(TOOL_RC=$_rc _testub other-adv $_lang)" "2" "test-entry $_lang: runner exit $_rc is infra 2, advisory too"
+  done
+done
+assert_eq "$(_testub other-gate cobol)" "2" "test-entry: unsupported language -> infra 2"
