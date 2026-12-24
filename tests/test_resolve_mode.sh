@@ -124,5 +124,5 @@ while read -r _r _ || [ -n "$_r" ]; do
     assert_exit "$ec" 0 "registry.tsv: $_r has a valid $_k mode"
   done
   out="$(bash scripts/sync-config.sh "$_r" "$_empty" --check 2>&1)"
-  assert_eq "$(grep -c 'not implemented' <<<"$out")" "0" "registry.tsv: $_r has a known language"
+  assert_eq "$(grep -cE 'not implemented|not registered' <<<"$out")" "0" "registry.tsv: $_r has a known language"
 done < registry.tsv

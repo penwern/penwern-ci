@@ -8,11 +8,11 @@ for _tier in lint:"Lint (mode" test:"Run tests (mode" security:"Security scan (m
   _name="${_tier%%:*}"; _ws="$(mktmp)"
   step_script "reusable-$_name.yml" "${_tier#*:}" > "$_ws/step.sh"
   # shellcheck disable=SC2016
-  stub "$_ws/penwern-ci/scripts" "$_name-entry.sh" 'echo "$PENWERN_CI_ROOT $*"; exit "$FAKE_RC"'
+  stub "$_ws/penwern-ci/scripts" "$_name-entry.sh" 'printf "%s\n" "$PENWERN_CI_ROOT" "$@"; exit "$FAKE_RC"'
   for _rc in 0 1 2; do
     out="$(FAKE_RC=$_rc GITHUB_WORKSPACE="$_ws" GITHUB_REPOSITORY=acme/demo LANGUAGE=go bash -e "$_ws/step.sh")"; ec=$?
     assert_exit "$ec" "$_rc" "reusable-$_name: the step exits with the gate's own code $_rc"
-    assert_eq "$out" "$_ws/penwern-ci demo go $_ws/target" "reusable-$_name: repo name, language and checkout reach the gate"
+    assert_eq "$out" "$_ws/penwern-ci"$'\ndemo\ngo\n'"$_ws/target" "reusable-$_name: repo name, language and checkout reach the gate"
   done
 done
 assert_eq "$(grep -lE 'continue-on-error' $_wd/*.yml)" "" "workflows: no step may fail quietly"
@@ -36,7 +36,7 @@ _opt="runs-on: \${{ (vars.CI_RUNNER == 'campc' && github.actor != 'dependabot[bo
 for _w in "$_wd"/*.yml; do
   while IFS= read -r _line; do
     case "$_line" in
-      *"runs-on: ubuntu-latest" | *"$_opt"*) _ok=y ;;
+      *"runs-on: ubuntu-latest" | *"${_opt}inputs.runner }}" | *"${_opt}'ubuntu-latest' }}") _ok=y ;;
       *) _ok="$_line" ;;
     esac
     assert_eq "$_ok" "y" "${_w##*/}: runner is hosted, or self-hosted with both Dependabot exclusions"

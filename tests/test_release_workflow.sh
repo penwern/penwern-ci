@@ -2,7 +2,7 @@
 # reusable-release.yml: the build steps, run as CI runs them, in a throwaway repo tagged v1.2.3
 # whose branch has since moved on.
 _rl="$(mktmp)"
-_rlgit() { git -C "$_rl" -c user.name=t -c user.email=t@example.com "$@"; }
+_rlgit() { git -C "$_rl" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c tag.gpgsign=false "$@"; }
 git -C "$_rl" init -q
 printf 'module demo\n\ngo 1.21\n' > "$_rl/go.mod"
 printf 'package main\n\nvar version = "none"\n\nfunc main() { println("demo", version) }\n' > "$_rl/main.go"
@@ -32,6 +32,6 @@ _rlbin ""; ec=$?
 assert_eq "$([ "$ec" -ne 0 ] && echo failed)" "failed" "release binary: a build error fails the step"
 
 # A pre-release tag must not become the latest release
-for _s in -pre -alpha -beta -rc; do
-  assert_contains "$(grep 'prerelease:' .github/workflows/reusable-release.yml)" "contains(github.ref_name, '$_s')" "release: a $_s tag is a pre-release"
-done
+assert_eq "$(sed -n 's/^ *prerelease: //p' .github/workflows/reusable-release.yml)" \
+  "\${{ contains(github.ref_name, '-pre') || contains(github.ref_name, '-alpha') || contains(github.ref_name, '-beta') || contains(github.ref_name, '-rc') }}" \
+  "release: a -pre, -alpha, -beta or -rc tag is a pre-release"

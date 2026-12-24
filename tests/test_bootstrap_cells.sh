@@ -84,6 +84,6 @@ assert_eq "$(_bcrun CREATE_WORKSPACE=false FAKE_PUT=500)" "0" "bootstrap: CREATE
 assert_eq "$(grep -c '^PUT' "$_bcd/log")" "0" "bootstrap: CREATE_WORKSPACE=false writes no workspace"
 
 # The admin password in install-conf.yml is public, so nothing may listen beyond loopback
-_ports="$(awk '/^    ports:/ {p=1; next} p && /^      - / {print $2} p && !/^      / {p=0}' ci/ephemeral-cells/docker-compose.yaml)"
+_ports="$(awk '/^    ports:/ {p=1; next} /^ *(#|$)/ {next} p && /^      - / {print $2} p && !/^      / {p=0}' ci/ephemeral-cells/docker-compose.yaml)"
 assert_eq "$_ports" '"127.0.0.1:48761:48761"' "ephemeral Cells: the only published port is on loopback"
 assert_eq "$(grep -cE 'network_mode|^ *ports: *[^ ]' ci/ephemeral-cells/docker-compose.yaml)" "0" "ephemeral Cells: no host networking or inline ports"
